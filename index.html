@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>타이레놀 의약품 정보</title>
+<style>
+  :root {
+    --bg: #f7f7f5; --surface: #ffffff; --text: #1f2328; --muted: #5f6670;
+    --line: #e2e2de; --accent: #b4232a; --note-bg: #fff6e5; --note-line: #f0c36d;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #16181b; --surface: #1f2226; --text: #e6e6e3; --muted: #a0a6ad;
+      --line: #33373c; --accent: #ff7a7f; --note-bg: #2e2717; --note-line: #7a6227;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+    line-height: 1.55;
+  }
+  main { max-width: 1100px; margin: 0 auto; padding: 32px 16px 24px; }
+  h1 { margin: 0 0 4px; font-size: 1.6rem; }
+  .sub { margin: 0 0 20px; color: var(--muted); font-size: .95rem; }
+  .note {
+    background: var(--note-bg); border: 1px solid var(--note-line); border-radius: 8px;
+    padding: 10px 14px; margin-bottom: 20px; font-size: .95rem;
+  }
+  .table-wrap { overflow-x: auto; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
+  table { width: 100%; border-collapse: collapse; font-size: .93rem; }
+  th, td { text-align: left; vertical-align: top; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+  th { font-size: .82rem; color: var(--muted); font-weight: 600; white-space: nowrap; }
+  tr:last-child td { border-bottom: 0; }
+  td.num { color: var(--muted); font-variant-numeric: tabular-nums; }
+  td.name { font-weight: 600; min-width: 180px; }
+  td.name small { display: block; font-weight: 400; color: var(--muted); }
+  td.efcy { min-width: 260px; }
+  details summary { cursor: pointer; color: var(--accent); white-space: nowrap; }
+  details[open] summary { margin-bottom: 8px; }
+  details dl { margin: 0; min-width: 320px; }
+  details dt { font-weight: 600; margin-top: 8px; }
+  details dd { margin: 2px 0 0; color: var(--muted); white-space: pre-line; }
+  h2 { margin: 32px 0 4px; font-size: 1.2rem; }
+  code, td.raw { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .85rem; }
+  td.raw { white-space: pre-wrap; word-break: break-all; color: var(--muted); min-width: 220px; }
+  td.ok { color: #2f7d32; font-weight: 600; white-space: nowrap; }
+  td.bad { color: var(--accent); font-weight: 600; white-space: nowrap; }
+  .status { margin: 0 0 10px; color: var(--muted); font-size: .85rem; }
+  .error { color: var(--accent); }
+  footer { max-width: 1100px; margin: 0 auto; padding: 8px 16px 40px; color: var(--muted); font-size: .85rem; }
+  footer p { margin: 4px 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>타이레놀 의약품 정보</h1>
+  <p class="sub">식품의약품안전처 ‘의약품개요정보(e약은요)’에서 ‘타이레놀’로 찾은 결과</p>
+
+  <div class="note"><strong>참고용이며 진단·처방을 대신하지 않습니다.</strong> 복용 전에는 반드시 의사·약사와 상담하고 제품 설명서를 확인하세요.</div>
+
+  <p class="status" id="status">불러오는 중…</p>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr><th>#</th><th>제품명 / 업체명</th><th>효능</th><th>사용법</th><th>자세히</th></tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+
+  <section id="check" hidden>
+    <h2>첫 줄 대조</h2>
+    <p class="sub">표의 첫 줄과 원본 응답(<code>data/tylenol.json</code>의 <code>body.items[0]</code>)을 나란히 놓았습니다.</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>항목</th><th>화면 첫 줄</th><th>원본 응답 값</th><th>일치</th></tr></thead>
+        <tbody id="check-rows"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <p>데이터 출처: 식품의약품안전처_의약품개요정보(e약은요), 공공데이터포털(data.go.kr)</p>
+  <p id="fetched"></p>
+  <p>참고용이며 진단·처방을 대신하지 않습니다.</p>
+</footer>
+
+<script>
+  const clean = (s) => (s ?? "").toString().trim();
+  const esc = (s) => clean(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  const DETAIL_FIELDS = [
+    ["atpnWarnQesitm", "경고"],
+    ["atpnQesitm", "주의사항"],
+    ["intrcQesitm", "상호작용"],
+    ["seQesitm", "부작용"],
+    ["depositMethodQesitm", "보관법"],
+  ];
+
+  fetch("data/tylenol.json")
+    .then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); })
+    .then((data) => {
+      const code = data?.header?.resultCode;
+      const items = data?.body?.items ?? [];
+      const status = document.getElementById("status");
+      if (code !== "00") {
+        status.textContent = `결과코드 ${code ?? "없음"}: ${data?.header?.resultMsg ?? ""}`;
+        status.classList.add("error");
+        return;
+      }
+      status.textContent = `결과코드 ${code} · 총 ${data.body.totalCount}건`;
+
+      document.getElementById("rows").innerHTML = items.map((it, i) => {
+        const details = DETAIL_FIELDS
+          .filter(([k]) => clean(it[k]))
+          .map(([k, label]) => `<dt>${label}</dt><dd>${esc(it[k])}</dd>`)
+          .join("");
+        return `<tr>
+          <td class="num">${i + 1}</td>
+          <td class="name">${esc(it.itemName)}<small>${esc(it.entpName)}</small></td>
+          <td class="efcy">${esc(it.efcyQesitm)}</td>
+          <td>${esc(it.useMethodQesitm)}</td>
+          <td>${details ? `<details><summary>펼치기</summary><dl>${details}</dl></details>` : "-"}</td>
+        </tr>`;
+      }).join("");
+
+      // 첫 줄 대조: 화면에 그려진 글자와 원본 응답 값을 나란히 보여 준다.
+      const first = document.querySelector("#rows tr");
+      if (first && items[0]) {
+        const shown = {
+          itemName: first.querySelector(".name").firstChild.textContent,
+          entpName: first.querySelector(".name small").textContent,
+          efcyQesitm: first.querySelector(".efcy").textContent,
+          useMethodQesitm: first.children[3].textContent,
+        };
+        const labels = { itemName: "제품명", entpName: "업체명", efcyQesitm: "효능", useMethodQesitm: "사용법" };
+        document.getElementById("check-rows").innerHTML = Object.keys(shown).map((k) => {
+          const same = clean(shown[k]) === clean(items[0][k]);
+          return `<tr>
+            <td>${labels[k]} <small><code>${k}</code></small></td>
+            <td>${esc(shown[k])}</td>
+            <td class="raw">${esc(JSON.stringify(items[0][k]))}</td>
+            <td class="${same ? "ok" : "bad"}">${same ? "일치" : "다름"}</td>
+          </tr>`;
+        }).join("");
+        document.getElementById("check").hidden = false;
+      }
+
+      const at = data?._meta?.fetchedAt;
+      if (at) document.getElementById("fetched").textContent =
+        "데이터 받은 시각: " + new Date(at).toLocaleString("ko-KR");
+    })
+    .catch((e) => {
+      const status = document.getElementById("status");
+      status.textContent = "data/tylenol.json을 읽지 못했습니다 (" + e.message + "). 로컬 서버로 열어 주세요.";
+      status.classList.add("error");
+    });
+</script>
+</body>
+</html>
